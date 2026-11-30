@@ -68,13 +68,121 @@ public static class CssParts {
 	// ---- Title-key recovery (spec 3) ----
 
 	/// <summary>The offset of the 10 bytes guessed to be the plaintext of 0x80..0x89, or null if the clear part has no usable pattern.</summary>
-	public static int? GuessPlaintextStart(ReadOnlySpan<byte> sector) => throw new NotImplementedException();
+	public static int? GuessPlaintextStart(ReadOnlySpan<byte> sector) {
+		int bestRun = 0, bestPeriod = 0;
+		for (int p = 2; p <= 47; p++) {
+			int run = 0;
+			for (int i = p + 1; i < 128 && sector[0x7F - i] == sector[0x7F - i % p]; i++) run = i;
+			if (run > bestRun) {
+				bestRun = run;
+				bestPeriod = p;
+			}
+		}
+		if (bestRun <= 3 || bestRun / bestPeriod < 2) return null;
+		return 0x80 - bestRun / bestPeriod * bestPeriod;
+	}
 
 	/// <summary>
 	/// The key that descrambles the 10 <paramref name="scrambled"/> bytes (sector positions 0x80..0x89) to <paramref name="plain"/>,
 	/// with the sector's 5 <paramref name="seed"/> bytes; null if no key does.
 	/// </summary>
-	public static CssKey? RecoverKey(ReadOnlySpan<byte> scrambled, ReadOnlySpan<byte> plain, ReadOnlySpan<byte> seed) => throw new NotImplementedException();
+	public static CssKey? RecoverKey(ReadOnlySpan<byte> scrambled, ReadOnlySpan<byte> plain, ReadOnlySpan<byte> seed) {
+		// Undo P: the ten keystream bytes.
+		Span<byte> known = stackalloc byte[10];
+		for (int i = 0; i < 10; i++) known[i] = (byte)(Substitute(scrambled[i]) ^ plain[i]);
+
+		Span<byte> check = stackalloc byte[10];
+		for (int free = 0; free < 1 << 16; free++) {
+			// L's starting value: 16 free bits around the fixed 1 in bit 8.
+			int l0 = (free & 0xFF) | 1 << 8 | (free >> 8) << 9;
+
+			// Subtract L's output bytes (with carry) from the keystream: what is left are M's output bytes.
+			ulong mOut = 0;
+			int l = l0, carry = 0;
+			for (int n = 0; n < MOutputBytes; n++) {
+				l = StepL(l);
+				int lOut = 0xFF & ~(l >> 9);
+				int mByte = (known[n] - lOut - carry) & 0xFF;
+				carry = (lOut + mByte + carry) >> 8;
+				mOut |= (ulong)mByte << (8 * n);
+			}
+
+			// M follows from its output bytes; it must keep its fixed 1 in bit 21.
+			if (SolveM(mOut) is not int m0 || (m0 & 1 << 21) == 0) continue;
+
+			// Turn the starting values back into a key (reverse step 2), and check it against all ten keystream bytes.
+			byte[] kPrime = [
+				(byte)(l0 >> 9), (byte)l0,
+				(byte)((m0 >> 16 & 0x1F) | (m0 >> 17 & 0xE0)), (byte)(m0 >> 8), (byte)m0,
+			];
+			var key = new CssKey(
+				(byte)(ReverseBits(kPrime[0]) ^ seed[0]), (byte)(ReverseBits(kPrime[1]) ^ seed[1]), (byte)(ReverseBits(kPrime[2]) ^ seed[2]),
+				(byte)(ReverseBits(kPrime[3]) ^ seed[3]), (byte)(ReverseBits(kPrime[4]) ^ seed[4]));
+			Keystream(key, seed, check);
+			if (check.SequenceEqual(known)) return key;
+		}
+		return null;
+	}
+
+	/// <summary>How many of M's output bytes are used to solve for M's 25-bit starting value.</summary>
+	private const int MOutputBytes = 5;
+
+	/// <summary>
+	/// M is a linear register over GF(2), so its first <see cref="MOutputBytes"/> output bytes are a linear function of its starting value.
+	/// This is that system of equations after Gauss-Jordan elimination: row r is solved by the parity of (outputs AND RowCombination[r]);
+	/// if RowVariable[r] is a variable number (0..24), that parity is the variable's value, and if it is -1, the parity must be 0.
+	/// </summary>
+	private static readonly (ulong RowCombination, int RowVariable)[] MSolver = BuildMSolver();
+
+	private static (ulong, int)[] BuildMSolver() {
+		const int rows = 8 * MOutputBytes, vars = 25;
+		var coef = new uint[rows];
+		var combination = new ulong[rows];
+		for (int j = 0; j < vars; j++) {
+			int m = 1 << j;
+			for (int n = 0; n < MOutputBytes; n++) {
+				m = StepM(m);
+				int outByte = m >> 17;
+				for (int t = 0; t < 8; t++)
+					if ((outByte >> t & 1) != 0) coef[8 * n + t] |= 1u << j;
+			}
+		}
+		for (int r = 0; r < rows; r++) combination[r] = 1ul << r;
+
+		var variable = new int[rows];
+		Array.Fill(variable, -1);
+		int pivotRow = 0;
+		for (int j = 0; j < vars; j++) {
+			int found = -1;
+			for (int r = pivotRow; r < rows && found < 0; r++)
+				if ((coef[r] >> j & 1) != 0) found = r;
+			if (found < 0) throw new InvalidOperationException($"M's output bytes do not determine bit {j} of its starting value.");
+			(coef[found], coef[pivotRow]) = (coef[pivotRow], coef[found]);
+			(combination[found], combination[pivotRow]) = (combination[pivotRow], combination[found]);
+			for (int r = 0; r < rows; r++) {
+				if (r != pivotRow && (coef[r] >> j & 1) != 0) {
+					coef[r] ^= coef[pivotRow];
+					combination[r] ^= combination[pivotRow];
+				}
+			}
+			variable[pivotRow] = j;
+			pivotRow++;
+		}
+		var solver = new (ulong, int)[rows];
+		for (int r = 0; r < rows; r++) solver[r] = (combination[r], variable[r]);
+		return solver;
+	}
+
+	/// <summary>M's starting value from its first output bytes (byte n in bits 8n..8n+7), or null if no starting value gives them.</summary>
+	private static int? SolveM(ulong outputs) {
+		int m = 0;
+		foreach (var (combination, variable) in MSolver) {
+			int parity = System.Numerics.BitOperations.PopCount(outputs & combination) & 1;
+			if (variable >= 0) m |= parity << variable;
+			else if (parity != 0) return null;
+		}
+		return m;
+	}
 
 	// ---- The authentication cipher (spec 4) ----
 

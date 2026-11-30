@@ -19,5 +19,8 @@ public static partial class Css {
 	/// Tries to find the title key from one scrambled sector alone, by guessing 10 bytes of its plaintext from a repeating pattern
 	/// just before offset 0x80 (spec 3). Returns the key, or null.
 	/// </summary>
-	public static CssKey? AttackPattern(ReadOnlySpan<byte> sector) => throw new NotImplementedException();
+	public static CssKey? AttackPattern(ReadOnlySpan<byte> sector) {
+		if (CssParts.GuessPlaintextStart(sector) is not int start) return null;
+		return CssParts.RecoverKey(sector.Slice(0x80, 10), sector.Slice(start, 10), sector.Slice(0x54, 5));
+	}
 }
