@@ -60,3 +60,9 @@ Append-only working notes of the clean side. Newest entries at the bottom. See [
 	3. CssParts.VariantByte (and so CryptKeyFromShuffled and CryptKey) throws ArgumentOutOfRangeException for a variant outside 0..31.
 - Checked each with a throwaway program (scratchpad, not in the repo): each throws the expected exception, the short sector is left
 	untouched, and the session is ended. All 296 spec tests still pass.
+
+## 2026-11-30 14:26
+- Speed, at the owner's request: Substitute now looks up a 256-byte table, built on first use from the same equations.
+	Compared with commit 7b6552e (scratchpad program): same for all 256 bytes and for 5000 random sectors; all 296 tests pass.
+	Unscramble went from about 13.1 to 5.5 us per sector (Release).
+- Tried in a prototype and left out: merging the keystream and substitution loops (about 4.8 us), since it would duplicate the cipher.

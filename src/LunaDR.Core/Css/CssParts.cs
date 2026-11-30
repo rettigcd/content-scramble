@@ -10,7 +10,21 @@ public static class CssParts {
 	// ---- Descrambling (spec 2) ----
 
 	/// <summary>The substitution P applied to each scrambled byte.</summary>
-	public static byte Substitute(byte b) {
+	public static byte Substitute(byte b) => SubstituteTable.P[b];
+
+	/// <summary>P for all 256 byte values. In its own class so that it is built on first use.</summary>
+	private static class SubstituteTable {
+		public static readonly byte[] P = Build();
+
+		private static byte[] Build() {
+			var p = new byte[256];
+			for (int b = 0; b < 256; b++) p[b] = ComputeSubstitute((byte)b);
+			return p;
+		}
+	}
+
+	/// <summary>P from its equations (spec 2).</summary>
+	private static byte ComputeSubstitute(byte b) {
 		int a = b & 1, bb = (b >> 1) & 1, c = (b >> 2) & 1, d = (b >> 3) & 1;
 		int e = (b >> 4) & 1, f = (b >> 5) & 1, g = (b >> 6) & 1, h = (b >> 7) & 1;
 		int nab = 1 ^ (a & bb);
