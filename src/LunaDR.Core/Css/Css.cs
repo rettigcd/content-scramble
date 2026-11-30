@@ -1,0 +1,17 @@
+// To be written by the clean side, from docs/spec.md. SectorSize and IsScrambled are in Css.Sector.cs (supplied finished).
+
+namespace LunaDR.Core.Css;
+
+public static partial class Css {
+	/// <summary>
+	/// Descrambles one sector in place with the title key, and clears its scrambling bits (spec 2).
+	/// A sector whose scrambling bits are already clear is left untouched.
+	/// </summary>
+	public static void Unscramble(CssKey key, Span<byte> sector) => throw new NotImplementedException();
+
+	/// <summary>
+	/// Tries to find the title key from one scrambled sector alone, by guessing 10 bytes of its plaintext from a repeating pattern
+	/// just before offset 0x80 (spec 3). Returns the key, or null.
+	/// </summary>
+	public static CssKey? AttackPattern(ReadOnlySpan<byte> sector) => throw new NotImplementedException();
+}
