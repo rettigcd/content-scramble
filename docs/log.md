@@ -74,3 +74,20 @@ Append-only working notes of the clean side. Newest entries at the bottom. See [
 - Compared with commit 7b6552e (scratchpad program): same result on 1000 inputs (500 with a key, 500 random with none); all 296 tests pass.
 	A full search with no key went from about 2045 to 96 us (Release).
 	In fresh processes, prototype builds of these two tables took about 0.9 ms each, including JIT (median of 15).
+
+## 2026-11-30 16:13
+- At the owner's request, before anything was pushed, changed the author and committer email of all 11 commits, and the tagger email of the
+	handover tag, to the owner's personal address. This gave every commit a new hash.
+	Nothing else changed: the file trees, names, dates, messages and order were compared before and after and are identical.
+- Earlier entries and notes use the old hashes. Old -> new, oldest first:
+	- 0487f03 -> 98a4c0e
+	- 87f05ac -> 5326444
+	- 52ff68f -> bd18dd9
+	- 31f69a7 -> b31892a
+	- a6faa37 -> 72dfed0
+	- fb77552 -> 7f6bb37
+	- d13d524 -> e7961ba
+	- 8301f58 -> 321a977
+	- 7b6552e -> 24ab229
+	- 74fd1e8 -> 86bb628
+	- 6542e82 -> 4597f67
