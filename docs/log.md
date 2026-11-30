@@ -46,3 +46,8 @@ Append-only working notes of the clean side. Newest entries at the bottom. See [
 	the existing wrapper ends the session on any failure). All 5 handshake tests pass first time.
 - Full run: dotnet build is clean (no warnings) and all 296 spec tests pass.
 - Open for the owner: the stage 3 question above about whether the plaintext guess may run past 0x7F.
+
+## 2026-11-30 13:52
+- Owner's answer to the stage 3 question: the literal reading is intended. The guess is the 10 bytes starting at 0x80 - (R/p)*p,
+	even when that includes bytes from 0x80 on, so very short patterns usually give no key; that is expected. No code change;
+	added a comment in Css.AttackPattern saying so. The question is closed.

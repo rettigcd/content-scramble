@@ -21,6 +21,9 @@ public static partial class Css {
 	/// </summary>
 	public static CssKey? AttackPattern(ReadOnlySpan<byte> sector) {
 		if (CssParts.GuessPlaintextStart(sector) is not int start) return null;
+		// The guess is the 10 sector bytes from start, even when they run past 0x7F into the scrambled bytes (spec 3, read literally; confirmed
+		// by the owner, see docs/log.md).
+		// So very short patterns usually give no key, which is expected.
 		return CssParts.RecoverKey(sector.Slice(0x80, 10), sector.Slice(start, 10), sector.Slice(0x54, 5));
 	}
 }
