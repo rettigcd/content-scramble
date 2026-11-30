@@ -205,6 +205,8 @@ public static class CssParts {
 
 	/// <summary>The variant byte c for a key type and a variant 0..31 (spec 4.2).</summary>
 	public static byte VariantByte(int keyType, int variant) {
+		ArgumentOutOfRangeException.ThrowIfNegative(variant);
+		ArgumentOutOfRangeException.ThrowIfGreaterThan(variant, 31);
 		int v = keyType switch {
 			0 => variant,
 			1 => MoveBits(variant, [1, 2, 0, 4, 3]) ^ 0x0A,

@@ -51,3 +51,12 @@ Append-only working notes of the clean side. Newest entries at the bottom. See [
 - Owner's answer to the stage 3 question: the literal reading is intended. The guess is the 10 bytes starting at 0x80 - (R/p)*p,
 	even when that includes bytes from 0x80 on, so very short patterns usually give no key; that is expected. No code change;
 	added a comment in Css.AttackPattern saying so. The question is closed.
+
+## 2026-11-30 14:11
+- Owner ran /code-review (5 nits) and asked me to fix 1, 2 and 3, and to leave 4 (only IOException is ignored from EndSession, as spec 5 says)
+	and 5 (comment width) as they are. Fixes, all input checks the spec does not describe, added at the owner's request:
+	1. Css.Unscramble throws ArgumentException for a sector shorter than 2048 bytes, before changing any byte.
+	2. Unlock throws IOException (and so ends the session) if ReadKey1 does not return 5 bytes or ReadChallenge does not return 10.
+	3. CssParts.VariantByte (and so CryptKeyFromShuffled and CryptKey) throws ArgumentOutOfRangeException for a variant outside 0..31.
+- Checked each with a throwaway program (scratchpad, not in the repo): each throws the expected exception, the short sector is left
+	untouched, and the session is ended. All 296 spec tests still pass.

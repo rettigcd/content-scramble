@@ -8,6 +8,7 @@ public static partial class Css {
 	/// A sector whose scrambling bits are already clear is left untouched.
 	/// </summary>
 	public static void Unscramble(CssKey key, Span<byte> sector) {
+		if (sector.Length < SectorSize) throw new ArgumentException($"A sector is {SectorSize} bytes.", nameof(sector));
 		if ((sector[0x14] & 0x30) == 0) return;
 		Span<byte> keystream = stackalloc byte[SectorSize - 0x80];
 		CssParts.Keystream(key, sector.Slice(0x54, 5), keystream);

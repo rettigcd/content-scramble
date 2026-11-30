@@ -13,7 +13,7 @@ public static class CssAuthentication {
 			// Step 2: the host's challenge, sent in wire order (reversed).
 			byte[] hostChallenge = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
 			drive.SendChallenge(agid, Reversed(hostChallenge));
-			byte[] key1 = Reversed(drive.ReadKey1(agid));
+			byte[] key1 = Reversed(Checked(drive.ReadKey1(agid), 5, "key 1"));
 
 			// Step 3: the variant is the first one whose key 1 for our challenge is the drive's.
 			Span<byte> candidate = stackalloc byte[5];
@@ -25,7 +25,7 @@ public static class CssAuthentication {
 			if (variant < 0) throw new IOException("The drive's key 1 matches no CSS variant.");
 
 			// Step 4: answer the drive's challenge with key 2.
-			byte[] driveChallenge = Reversed(drive.ReadChallenge(agid));
+			byte[] driveChallenge = Reversed(Checked(drive.ReadChallenge(agid), 10, "challenge"));
 			var key2 = new byte[5];
 			CryptKey(1, variant, driveChallenge, key2);
 			drive.SendKey2(agid, Reversed(key2));
@@ -91,6 +91,10 @@ public static class CssAuthentication {
 			throw;   // the original IOException from the first StartSession
 		}
 	}
+
+	/// <summary>The drive's reply, if it has the expected length; otherwise an <see cref="IOException"/>.</summary>
+	private static byte[] Checked(byte[] reply, int length, string what) =>
+		reply.Length == length ? reply : throw new IOException($"The drive sent a {what} of {reply.Length} bytes, not {length}.");
 
 	/// <summary>A copy of <paramref name="bytes"/> in reverse order (host order to wire order and back, spec 5).</summary>
 	private static byte[] Reversed(ReadOnlySpan<byte> bytes) {
