@@ -105,24 +105,23 @@ public static class CssParts {
 		Span<byte> known = stackalloc byte[10];
 		for (int i = 0; i < 10; i++) known[i] = (byte)(Substitute(scrambled[i]) ^ plain[i]);
 
+		// The first keystream bytes as one number, lowest byte first.
+		ulong knownStart = 0;
+		for (int n = 0; n < MOutputBytes; n++) knownStart |= (ulong)known[n] << (8 * n);
+
+		ulong[] lOutputs = LOutputTable.Outputs, mSolver = MSolverTable.Solutions;
 		Span<byte> check = stackalloc byte[10];
-		for (int free = 0; free < 1 << 16; free++) {
-			// L's starting value: 16 free bits around the fixed 1 in bit 8.
-			int l0 = (free & 0xFF) | 1 << 8 | (free >> 8) << 9;
+		for (int free = 0; free < lOutputs.Length; free++) {
+			// Subtract L's output bytes from the keystream: what is left are M's output bytes.
+			// Step 3 adds byte by byte with carry, which is adding whole multi-byte numbers, so one subtraction undoes all the bytes at once.
+			ulong mOut = (knownStart - lOutputs[free]) & MOutputMask;
 
-			// Subtract L's output bytes (with carry) from the keystream: what is left are M's output bytes.
-			ulong mOut = 0;
-			int l = l0, carry = 0;
-			for (int n = 0; n < MOutputBytes; n++) {
-				l = StepL(l);
-				int lOut = 0xFF & ~(l >> 9);
-				int mByte = (known[n] - lOut - carry) & 0xFF;
-				carry = (lOut + mByte + carry) >> 8;
-				mOut |= (ulong)mByte << (8 * n);
-			}
-
-			// M follows from its output bytes; it must keep its fixed 1 in bit 21.
-			if (SolveM(mOut) is not int m0 || (m0 & 1 << 21) == 0) continue;
+			// M follows from its output bytes, by XORing each one's entry in the solver table.
+			// The check bits must all be 0, and M must keep its fixed 1 in bit 21.
+			ulong solution = mSolver[(int)(mOut & 0xFF)] ^ mSolver[0x100 + (int)(mOut >> 8 & 0xFF)] ^ mSolver[0x200 + (int)(mOut >> 16 & 0xFF)]
+				^ mSolver[0x300 + (int)(mOut >> 24 & 0xFF)] ^ mSolver[0x400 + (int)(mOut >> 32)];
+			if (solution >> MBits != 0 || (solution & 1 << 21) == 0) continue;
+			int l0 = LStart(free), m0 = (int)solution;
 
 			// Turn the starting values back into a key (reverse step 2), and check it against all ten keystream bytes.
 			byte[] kPrime = [
@@ -138,64 +137,94 @@ public static class CssParts {
 		return null;
 	}
 
-	/// <summary>How many of M's output bytes are used to solve for M's 25-bit starting value.</summary>
+	/// <summary>How many of M's output bytes are used to solve for M's starting value.</summary>
 	private const int MOutputBytes = 5;
+
+	/// <summary>The bits that hold <see cref="MOutputBytes"/> output bytes.</summary>
+	private const ulong MOutputMask = (1ul << 8 * MOutputBytes) - 1;
+
+	/// <summary>The size of the register M.</summary>
+	private const int MBits = 25;
+
+	/// <summary>L's starting value from its 16 free bits, which surround the fixed 1 in bit 8.</summary>
+	private static int LStart(int free) => (free & 0xFF) | 1 << 8 | (free >> 8) << 9;
+
+	/// <summary>
+	/// L's first <see cref="MOutputBytes"/> output bytes for each value of its 16 free bits
+	/// (inverted, as step 3 adds them; byte n in bits 8n..8n+7).
+	/// 512 KB, in its own class so that it is built on first use.
+	/// </summary>
+	private static class LOutputTable {
+		public static readonly ulong[] Outputs = Build();
+
+		private static ulong[] Build() {
+			var outputs = new ulong[1 << 16];
+			for (int free = 0; free < outputs.Length; free++) {
+				int l = LStart(free);
+				ulong bytes = 0;
+				for (int n = 0; n < MOutputBytes; n++) {
+					l = StepL(l);
+					bytes |= (ulong)(0xFF & ~(l >> 9)) << (8 * n);
+				}
+				outputs[free] = bytes;
+			}
+			return outputs;
+		}
+	}
 
 	/// <summary>
 	/// M is a linear register over GF(2), so its first <see cref="MOutputBytes"/> output bytes are a linear function of its starting value.
-	/// This is that system of equations after Gauss-Jordan elimination: row r is solved by the parity of (outputs AND RowCombination[r]);
-	/// if RowVariable[r] is a variable number (0..24), that parity is the variable's value, and if it is -1, the parity must be 0.
+	/// Solutions[256 n + v] is what output byte n, with value v, contributes to the solution;
+	/// XOR the entries of all the output bytes together.
+	/// In the result, bits 0..24 are M's starting value, and the bits above are checks: if any is 1, no starting value gives those output bytes.
+	/// 10 KB, in its own class so that it is built on first use.
 	/// </summary>
-	private static readonly (ulong RowCombination, int RowVariable)[] MSolver = BuildMSolver();
+	private static class MSolverTable {
+		public static readonly ulong[] Solutions = Build();
 
-	private static (ulong, int)[] BuildMSolver() {
-		const int rows = 8 * MOutputBytes, vars = 25;
-		var coef = new uint[rows];
-		var combination = new ulong[rows];
-		for (int j = 0; j < vars; j++) {
-			int m = 1 << j;
-			for (int n = 0; n < MOutputBytes; n++) {
-				m = StepM(m);
-				int outByte = m >> 17;
-				for (int t = 0; t < 8; t++)
-					if ((outByte >> t & 1) != 0) coef[8 * n + t] |= 1u << j;
-			}
-		}
-		for (int r = 0; r < rows; r++) combination[r] = 1ul << r;
-
-		var variable = new int[rows];
-		Array.Fill(variable, -1);
-		int pivotRow = 0;
-		for (int j = 0; j < vars; j++) {
-			int found = -1;
-			for (int r = pivotRow; r < rows && found < 0; r++)
-				if ((coef[r] >> j & 1) != 0) found = r;
-			if (found < 0) throw new InvalidOperationException($"M's output bytes do not determine bit {j} of its starting value.");
-			(coef[found], coef[pivotRow]) = (coef[pivotRow], coef[found]);
-			(combination[found], combination[pivotRow]) = (combination[pivotRow], combination[found]);
-			for (int r = 0; r < rows; r++) {
-				if (r != pivotRow && (coef[r] >> j & 1) != 0) {
-					coef[r] ^= coef[pivotRow];
-					combination[r] ^= combination[pivotRow];
+		private static ulong[] Build() {
+			// Row r of the system says which bits of the starting value (coef) make up output bit r.
+			const int rows = 8 * MOutputBytes;
+			var coef = new uint[rows];
+			for (int j = 0; j < MBits; j++) {
+				int m = 1 << j;
+				for (int n = 0; n < MOutputBytes; n++) {
+					m = StepM(m);
+					int outByte = m >> 17;
+					for (int t = 0; t < 8; t++)
+						if ((outByte >> t & 1) != 0) coef[8 * n + t] |= 1u << j;
 				}
 			}
-			variable[pivotRow] = j;
-			pivotRow++;
-		}
-		var solver = new (ulong, int)[rows];
-		for (int r = 0; r < rows; r++) solver[r] = (combination[r], variable[r]);
-		return solver;
-	}
 
-	/// <summary>M's starting value from its first output bytes (byte n in bits 8n..8n+7), or null if no starting value gives them.</summary>
-	private static int? SolveM(ulong outputs) {
-		int m = 0;
-		foreach (var (combination, variable) in MSolver) {
-			int parity = System.Numerics.BitOperations.PopCount(outputs & combination) & 1;
-			if (variable >= 0) m |= parity << variable;
-			else if (parity != 0) return null;
+			// Gauss-Jordan elimination, keeping track of which output bits each row combines.
+			// Afterwards row j < 25 gives bit j of the starting value, and the other rows must come out 0.
+			var combination = new ulong[rows];
+			for (int r = 0; r < rows; r++) combination[r] = 1ul << r;
+			for (int j = 0; j < MBits; j++) {
+				int found = j;
+				while (found < rows && (coef[found] >> j & 1) == 0) found++;
+				if (found == rows) throw new InvalidOperationException($"M's output bytes do not determine bit {j} of its starting value.");
+				(coef[found], coef[j]) = (coef[j], coef[found]);
+				(combination[found], combination[j]) = (combination[j], combination[found]);
+				for (int r = 0; r < rows; r++) {
+					if (r != j && (coef[r] >> j & 1) != 0) {
+						coef[r] ^= coef[j];
+						combination[r] ^= combination[j];
+					}
+				}
+			}
+
+			var solutions = new ulong[256 * MOutputBytes];
+			for (int n = 0; n < MOutputBytes; n++) {
+				for (int v = 0; v < 256; v++) {
+					ulong outputs = (ulong)v << (8 * n), solution = 0;
+					for (int r = 0; r < rows; r++)
+						solution |= (ulong)(System.Numerics.BitOperations.PopCount(outputs & combination[r]) & 1) << r;
+					solutions[256 * n + v] = solution;
+				}
+			}
+			return solutions;
 		}
-		return m;
 	}
 
 	// ---- The authentication cipher (spec 4) ----

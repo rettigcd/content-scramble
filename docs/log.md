@@ -66,3 +66,11 @@ Append-only working notes of the clean side. Newest entries at the bottom. See [
 	Compared with commit 7b6552e (scratchpad program): same for all 256 bytes and for 5000 random sectors; all 296 tests pass.
 	Unscramble went from about 13.1 to 5.5 us per sector (Release).
 - Tried in a prototype and left out: merging the keystream and substitution loops (about 4.8 us), since it would duplicate the cipher.
+
+## 2026-11-30 14:27
+- Speed, at the owner's request: RecoverKey now uses two tables, each built on first use: L's first 5 output bytes for all 2^16 starting values
+	(512 KB), and the M solver as 5 x 256 entries to XOR together (10 KB), in place of 40 parity calculations per candidate.
+	The byte-by-byte subtraction with carry became one 40-bit subtraction, which is the same thing.
+- Compared with commit 7b6552e (scratchpad program): same result on 1000 inputs (500 with a key, 500 random with none); all 296 tests pass.
+	A full search with no key went from about 2045 to 96 us (Release).
+	In fresh processes, prototype builds of these two tables took about 0.9 ms each, including JIT (median of 15).
