@@ -7,7 +7,13 @@ public static partial class Css {
 	/// Descrambles one sector in place with the title key, and clears its scrambling bits (spec 2).
 	/// A sector whose scrambling bits are already clear is left untouched.
 	/// </summary>
-	public static void Unscramble(CssKey key, Span<byte> sector) => throw new NotImplementedException();
+	public static void Unscramble(CssKey key, Span<byte> sector) {
+		if ((sector[0x14] & 0x30) == 0) return;
+		Span<byte> keystream = stackalloc byte[SectorSize - 0x80];
+		CssParts.Keystream(key, sector.Slice(0x54, 5), keystream);
+		for (int n = 0x80; n < SectorSize; n++) sector[n] = (byte)(CssParts.Substitute(sector[n]) ^ keystream[n - 0x80]);
+		sector[0x14] &= 0xCF;
+	}
 
 	/// <summary>
 	/// Tries to find the title key from one scrambled sector alone, by guessing 10 bytes of its plaintext from a repeating pattern
