@@ -187,30 +187,101 @@ public static class CssParts {
 	// ---- The authentication cipher (spec 4) ----
 
 	/// <summary>CryptKey after the challenge has been shuffled into the key type's order (spec 4.2 to 4.4); <paramref name="shuffled"/> is 10 bytes.</summary>
-	public static void CryptKeyFromShuffled(int keyType, int variant, ReadOnlySpan<byte> shuffled, Span<byte> key) => throw new NotImplementedException();
+	public static void CryptKeyFromShuffled(int keyType, int variant, ReadOnlySpan<byte> shuffled, Span<byte> key) {
+		byte c = VariantByte(keyType, variant);
+		Span<byte> k = stackalloc byte[30];
+		AuthKeystream(shuffled.Slice(5, 5), k);
+
+		// Six rounds (spec 4.4, table): offsets 25, 20, ..., 0; rounds 3 and 4 are doubled; all but the last fold.
+		Span<byte> a = stackalloc byte[5], b = stackalloc byte[5];
+		shuffled[..5].CopyTo(a);
+		for (int round = 1; round <= 6; round++) {
+			int offset = 30 - 5 * round;
+			AuthRound(a, k.Slice(offset, 5), c, doubled: round is 3 or 4, fold: round != 6, b);
+			b.CopyTo(a);
+		}
+		a.CopyTo(key);
+	}
 
 	/// <summary>The variant byte c for a key type and a variant 0..31 (spec 4.2).</summary>
-	public static byte VariantByte(int keyType, int variant) => throw new NotImplementedException();
+	public static byte VariantByte(int keyType, int variant) {
+		int v = keyType switch {
+			0 => variant,
+			1 => MoveBits(variant, [1, 2, 0, 4, 3]) ^ 0x0A,
+			2 => MoveBits(variant, [3, 2, 4, 1, 0]) ^ 0x12,
+			_ => throw new ArgumentOutOfRangeException(nameof(keyType)),
+		};
+		return (byte)MoveBits(v, [0, 2, 4, 5, 7]);
+	}
+
+	/// <summary>Moves bit i of <paramref name="value"/> to bit <paramref name="to"/>[i], for each i; other bits are dropped.</summary>
+	private static int MoveBits(int value, ReadOnlySpan<int> to) {
+		int result = 0;
+		for (int i = 0; i < to.Length; i++) result |= ((value >> i) & 1) << to[i];
+		return result;
+	}
 
 	/// <summary>
 	/// The 30-byte authentication keystream (spec 4.3) from the 5 <paramref name="seed"/> bytes (the second half of the shuffled challenge).
 	/// <paramref name="keystream"/>[29] is the first byte made, [0] the last.
 	/// </summary>
-	public static void AuthKeystream(ReadOnlySpan<byte> seed, Span<byte> keystream) => throw new NotImplementedException();
+	public static void AuthKeystream(ReadOnlySpan<byte> seed, Span<byte> keystream) {
+		ReadOnlySpan<byte> authKey = [0xE2, 0xA3, 0x45, 0x10, 0xF4];
+		Span<int> u = stackalloc int[5];
+		for (int i = 0; i < 5; i++) u[i] = seed[i] ^ authKey[i];
+
+		int regA = u[0] << 17 | u[1] << 9 | (u[2] & 0xF8) << 1 | 8 | (u[2] & 7);
+		int regB = u[3] << 9 | 1 << 8 | u[4];
+		int carry = 0;
+		for (int n = 29; n >= 0; n--) {
+			int value = 0;
+			for (int bit = 0; bit < 8; bit++) {
+				int a = (regA >> 24 ^ regA >> 21 ^ regA >> 20 ^ regA >> 12) & 1;
+				regA = (regA << 1 | a) & 0x1FFFFFF;
+				int b = (regB >> 16 ^ regB >> 2) & 1;
+				regB = (regB << 1 | b) & 0x1FFFF;
+				int t = (1 - b) + carry + (1 - a);
+				value |= (t & 1) << bit;
+				carry = t >> 1;
+			}
+			keystream[n] = (byte)value;
+		}
+	}
 
 	/// <summary>The byte function F (spec 4.4).</summary>
-	public static byte AuthF(byte x) => throw new NotImplementedException();
+	public static byte AuthF(byte x) {
+		int x0 = x & 1, x1 = (x >> 1) & 1, x2 = (x >> 2) & 1, x3 = (x >> 3) & 1;
+		int x4 = (x >> 4) & 1, x5 = (x >> 5) & 1, x6 = (x >> 6) & 1, x7 = (x >> 7) & 1;
+		int y2 = (1 ^ (x0 & x1)) ^ x2;
+		int y3 = (x0 | x1 | x2) ^ x3;
+		int y6 = (1 ^ (x4 | x5)) ^ x6;
+		int y7 = y6 ^ x7;
+		return (byte)(x0 | x1 << 1 | y2 << 2 | y3 << 3 | x4 << 4 | x5 << 5 | y6 << 6 | y7 << 7);
+	}
 
 	/// <summary>The byte function G (spec 4.4).</summary>
-	public static byte AuthG(byte x) => throw new NotImplementedException();
+	public static byte AuthG(byte x) {
+		// z's bits 0..7 are x's bits 3, 2, 7, 6, 1, 0, 5, 4.
+		ReadOnlySpan<int> from = [3, 2, 7, 6, 1, 0, 5, 4];
+		int z = 0;
+		for (int i = 0; i < 8; i++) z |= ((x >> from[i]) & 1) << i;
+		return AuthF((byte)z);
+	}
 
 	/// <summary>The byte function H (spec 4.4).</summary>
-	public static byte AuthH(byte x) => throw new NotImplementedException();
+	public static byte AuthH(byte x) => (byte)(x ^ (x >> 1 | x << 7));
 
 	/// <summary>
 	/// One round (spec 4.4): 5 <paramref name="input"/> bytes and that round's 5 <paramref name="keystream"/> bytes make 5 <paramref name="output"/> bytes.
 	/// <paramref name="doubled"/>: the round applies H. <paramref name="fold"/>: finish with out[4] ^= out[0]. Output must not overlap input.
 	/// </summary>
-	public static void AuthRound(ReadOnlySpan<byte> input, ReadOnlySpan<byte> keystream, byte variantByte, bool doubled, bool fold, Span<byte> output)
-		=> throw new NotImplementedException();
+	public static void AuthRound(ReadOnlySpan<byte> input, ReadOnlySpan<byte> keystream, byte variantByte, bool doubled, bool fold, Span<byte> output) {
+		for (int i = 0; i < 5; i++) {
+			byte w = (byte)(AuthF((byte)(keystream[i] ^ input[i])) ^ variantByte);
+			byte next = i < 4 ? input[i + 1] : (byte)0;
+			byte o = (byte)(AuthG(w) ^ next);
+			output[i] = doubled ? AuthH(o) : o;
+		}
+		if (fold) output[4] ^= output[0];
+	}
 }

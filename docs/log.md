@@ -25,3 +25,7 @@ Append-only working notes of the clean side. Newest entries at the bottom. See [
 	so read literally the guess includes scrambled bytes from 0x80 on (e.g. the GuessPlaintextStart test that gives 0x7A).
 	I implemented the literal wording and all vectors pass. Continuing the pattern instead (guess[i] = guess[i - period] past 0x7F) may be
 	what was meant; please confirm which you want.
+
+## 2026-11-30 13:44
+- Stage 4 parts: wrote VariantByte, AuthKeystream, AuthF/AuthG/AuthH, AuthRound and CryptKeyFromShuffled from spec 4.2 to 4.4.
+	All 29 part tests of stage 4 pass first time. Next: the search for the challenge orders (4.1).
