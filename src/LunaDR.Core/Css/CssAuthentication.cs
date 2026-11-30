@@ -13,7 +13,32 @@ public static class CssAuthentication {
 			// Step 2: the host's challenge, sent in wire order (reversed).
 			byte[] hostChallenge = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
 			drive.SendChallenge(agid, Reversed(hostChallenge));
-			throw new NotImplementedException("Unlock steps 2 to 7 come in stage 5.");
+			byte[] key1 = Reversed(drive.ReadKey1(agid));
+
+			// Step 3: the variant is the first one whose key 1 for our challenge is the drive's.
+			Span<byte> candidate = stackalloc byte[5];
+			int variant = -1;
+			for (int v = 0; v < 32 && variant < 0; v++) {
+				CryptKey(0, v, hostChallenge, candidate);
+				if (candidate.SequenceEqual(key1)) variant = v;
+			}
+			if (variant < 0) throw new IOException("The drive's key 1 matches no CSS variant.");
+
+			// Step 4: answer the drive's challenge with key 2.
+			byte[] driveChallenge = Reversed(drive.ReadChallenge(agid));
+			var key2 = new byte[5];
+			CryptKey(1, variant, driveChallenge, key2);
+			drive.SendKey2(agid, Reversed(key2));
+
+			// Step 5: the bus key, from key 1 followed by key 2.
+			var busKey = new byte[5];
+			CryptKey(2, variant, [.. key1, .. key2], busKey);
+
+			// Step 6: reading the disc key block is what unlocks the drive; its content is not used.
+			drive.ReadDiscKey(agid);
+
+			// Step 7: the session is left open.
+			return busKey;
 		} catch {
 			try {
 				drive.EndSession(agid);

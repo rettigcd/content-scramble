@@ -40,3 +40,9 @@ Append-only working notes of the clean side. Newest entries at the bottom. See [
 	- key type 1 (key 2): 6, 1, 9, 3, 8, 5, 7, 4, 0, 2
 	- key type 2 (bus key): 4, 0, 3, 5, 7, 2, 8, 6, 1, 9
 - Built them into CryptKey. All 225 tests of stage 4 pass, including CryptKey_KeyTypeMatchesAllItsVectors and the 192 vectors.
+
+## 2026-11-30 13:45
+- Stage 5.Unlock: wrote Unlock steps 2 to 7 (wire order reversed at every ICssDrive call; IOException when key 1 matches no variant;
+	the existing wrapper ends the session on any failure). All 5 handshake tests pass first time.
+- Full run: dotnet build is clean (no warnings) and all 296 spec tests pass.
+- Open for the owner: the stage 3 question above about whether the plaintext guess may run past 0x7F.
