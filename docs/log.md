@@ -29,3 +29,14 @@ Append-only working notes of the clean side. Newest entries at the bottom. See [
 ## 2026-11-30 13:44
 - Stage 4 parts: wrote VariantByte, AuthKeystream, AuthF/AuthG/AuthH, AuthRound and CryptKeyFromShuffled from spec 4.2 to 4.4.
 	All 29 part tests of stage 4 pass first time. Next: the search for the challenge orders (4.1).
+
+## 2026-11-30 13:44
+- Spec 4.1, the challenge orders: wrote a throwaway console program (in my scratchpad, not in the repo) referencing LunaDR.Core.
+	For each key type it reads that key type's 64 vectors from cryptkey.txt, tries all 10! orderings (parallel over the first position,
+	in-place swap permutation of the other nine), shuffles each challenge with s[i] = challenge[order[i]], runs CssParts.CryptKeyFromShuffled,
+	and keeps an ordering only if every vector gives its recorded key (stopping at the first mismatch). Took about 6 s in Release.
+	Result, exactly one order per key type, as the spec says:
+	- key type 0 (key 1): 1, 3, 0, 7, 5, 2, 9, 6, 4, 8
+	- key type 1 (key 2): 6, 1, 9, 3, 8, 5, 7, 4, 0, 2
+	- key type 2 (bus key): 4, 0, 3, 5, 7, 2, 8, 6, 1, 9
+- Built them into CryptKey. All 225 tests of stage 4 pass, including CryptKey_KeyTypeMatchesAllItsVectors and the 192 vectors.
