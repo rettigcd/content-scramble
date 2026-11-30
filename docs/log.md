@@ -91,3 +91,11 @@ Append-only working notes of the clean side. Newest entries at the bottom. See [
 	- 7b6552e -> 24ab229
 	- 74fd1e8 -> 86bb628
 	- 6542e82 -> 4597f67
+
+## 2026-11-30 16:36
+- At the owner's request, added the search program of spec 4.1 as evidence, in docs/evidence/ordersearch (not part of css-lib.slnx).
+	The original scratchpad file was overwritten when its folder was reused for a later check, so this is a restored copy:
+	Program.cs is the source as written in the working session at the time; the project file was rewritten with a relative path.
+- Reran it on the current code and at commit 72dfed0 (the stage 4 parts, when CryptKey was still a stub with no orders in it).
+	Both runs found exactly one order per key type, the same three as recorded above.
+- To run it: dotnet run -c Release --project docs/evidence/ordersearch -- tests/LunaDR.Css.SpecTests/Vectors/cryptkey.txt
